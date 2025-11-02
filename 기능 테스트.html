@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Typewriter Lever Simulator</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background-color: #f0f0f0;
+            margin: 0;
+            overflow: hidden; /* Prevent body scroll from drag */
+        }
+
+        .typewriter-container {
+            position: relative;
+            background-color: #333;
+            border-radius: 10px;
+            padding: 30px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        /* * 1. 텍스트 입력 영역 스타일
+         */
+        #typewriter-text {
+            width: 600px;
+            height: 200px;
+            background-color: #f9f9f9;
+            border: 2px solid #555;
+            border-radius: 5px;
+            padding: 20px;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 1.2rem;
+            line-height: 1.5;
+            resize: none;
+            outline: none;
+            box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.1);
+            margin-bottom: 20px; /* 레버와의 간격 */
+        }
+
+        /* * 2. 캐리지 리턴 레버 스타일
+         */
+        .carriage-lever-area {
+            position: absolute;
+            top: 20px; /* 텍스트 에어리어 위쪽 */
+            left: -80px; /* 왼쪽으로 돌출 */
+            width: 80px;
+            height: 100px;
+            display: flex;
+            align-items: flex-end; /* 레버가 아래쪽에 위치하도록 */
+            overflow: hidden; /* 레버가 이 영역 밖으로 나가지 않도록 */
+        }
+
+        #carriage-lever {
+            width: 70px;
+            height: 20px;
+            background-color: #888;
+            border-radius: 5px;
+            cursor: grab;
+            position: relative;
+            box-shadow: 0 3px 5px rgba(0, 0, 0, 0.2);
+            transition: transform 0.1s ease-out; /* 부드러운 이동 */
+            transform-origin: left center; /* 왼쪽을 기준으로 회전 */
+        }
+        
+        #carriage-lever::before {
+            content: '';
+            position: absolute;
+            top: -10px;
+            left: 0;
+            width: 10px;
+            height: 40px;
+            background-color: #aaa;
+            border-radius: 3px;
+            transform: rotate(-30deg);
+            transform-origin: bottom left;
+            box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.1);
+        }
+
+        #carriage-lever::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 15px;
+            height: 15px;
+            background-color: #bbb;
+            border-radius: 50%;
+            box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.1);
+        }
+
+        #carriage-lever.dragging {
+            cursor: grabbing;
+        }
+
+    </style>
+</head>
+<body>
+
+    <div class="typewriter-container">
+        <div class="carriage-lever-area">
+            <div id="carriage-lever"></div>
+        </div>
+        <textarea id="typewriter-text" placeholder="여기에 내용을 입력하세요..."></textarea>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const lever = document.getElementById('carriage-lever');
+            const textarea = document.getElementById('typewriter-text');
+            const leverArea = document.querySelector('.carriage-lever-area');
+
+            // --- 오디오 컨텍스트 (소리 생성) ---
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+            function playClickSound() {
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+                const oscillator = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+
+                oscillator.type = 'square'; // '딸깍' 소리와 유사
+                oscillator.frequency.setValueAtTime(1500, audioCtx.currentTime); 
+                gain.gain.setValueAtTime(0.5, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+
+                oscillator.connect(gain);
+                gain.connect(audioCtx.destination);
+                oscillator.start(audioCtx.currentTime);
+                oscillator.stop(audioCtx.currentTime + 0.08);
+            }
+
+            let isDragging = false;
+            let startX = 0;
+            let currentLeverX = 0; // 레버의 현재 X 위치 (leverArea 기준)
+            const maxDragDistance = 60; // 레버를 최대로 당길 수 있는 거리 (px)
+
+            // 1. 드래그 시작
+            function startDrag(e) {
+                isDragging = true;
+                lever.classList.add('dragging');
+                // 모바일/PC 이벤트 통합
+                startX = e.clientX || e.touches[0].clientX;
+                
+                // 레버의 현재 transform.translateX 값을 파싱
+                const transformMatrix = window.getComputedStyle(lever).transform;
+                if (transformMatrix !== 'none') {
+                    const matrix = transformMatrix.split('(')[1].split(')')[0].split(',');
+                    currentLeverX = parseFloat(matrix[4]); // translateX 값
+                } else {
+                    currentLeverX = 0;
+                }
+
+                // 오디오 컨텍스트 활성화 (브라우저 정책 대응)
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+
+                e.preventDefault(); // 기본 드래그 방지
+            }
+
+            // 2. 드래그 중
+            function doDrag(e) {
+                if (!isDragging) return;
+                e.preventDefault(); 
+
+                const clientX = e.clientX || e.touches[0].clientX;
+                const deltaX = clientX - startX;
+
+                let newX = currentLeverX + deltaX;
+
+                // 왼쪽으로만 이동하도록 제한 (음수 값)
+                if (newX > 0) newX = 0;
+                if (newX < -maxDragDistance) newX = -maxDragDistance;
+
+                lever.style.transform = `translateX(${newX}px)`;
+            }
+
+            // 3. 드래그 종료
+            function endDrag() {
+                if (!isDragging) return;
+                isDragging = false;
+                lever.classList.remove('dragging');
+
+                // 레버를 충분히 당겼는지 확인
+                const leverX = parseFloat(lever.style.transform.replace('translateX(', '').replace('px)', '')) || 0;
+                const dragRatio = Math.abs(leverX) / maxDragDistance;
+
+                if (dragRatio > 0.8) { // 80% 이상 당겼으면 작동
+                    playClickSound();
+                    // 텍스트 영역에 캐리지 리턴 (새 줄) 추가
+                    textarea.value += '\n';
+                    textarea.scrollTop = textarea.scrollHeight; // 스크롤을 맨 아래로
+                }
+                
+                // 레버를 원래 위치로 되돌림 (애니메이션)
+                lever.style.transition = 'transform 0.2s ease-out';
+                lever.style.transform = 'translateX(0px)';
+                
+                // 애니메이션 종료 후 transition 속성 제거 (다음 드래그를 위해)
+                setTimeout(() => {
+                    lever.style.transition = '';
+                }, 200);
+            }
+
+            // --- 이벤트 리스너 등록 ---
+            lever.addEventListener('mousedown', startDrag);
+            document.addEventListener('mousemove', doDrag);
+            document.addEventListener('mouseup', endDrag);
+
+            lever.addEventListener('touchstart', startDrag, { passive: false });
+            document.addEventListener('touchmove', doDrag, { passive: false });
+            document.addEventListener('touchend', endDrag);
+        });
+    </script>
+</body>
+</html>
